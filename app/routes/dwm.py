@@ -40,6 +40,7 @@ from dwm.mining.correlation_analysis import (
     generate_and_save_correlations,
 )
 from dwm.mining.rollups import refresh_all_rollups
+from dwm.mining.olap_cube import execute_olap_cube_query, get_olap_filter_options
 
 logger = logging.getLogger("app.routes.dwm")
 
@@ -381,6 +382,21 @@ def run_apriori_mining(
         make_error(status_code=500, detail=f"Apriori rule mining failed: {str(e)}", code="APRIORI_ERROR")
 
 
+def _resolve_cluster_key(name: str) -> str:
+    s = (name or "").lower()
+    if "power" in s or "vip" in s:
+        return "power_shoppers"
+    if "engaged" in s or "explorer" in s:
+        return "engaged_explorers"
+    if "selective" in s or "seeker" in s:
+        return "selective_seekers"
+    if "occasional" in s or "trial" in s or "casual" in s:
+        return "occasional_trial"
+    if "risk" in s or "sensitive" in s or "dormant" in s:
+        return "at_risk"
+    return "power_shoppers"
+
+
 # ─────────────────────────────────────────────────────────────
 # 3. Clustering (K-Means User Segmentation)
 # ─────────────────────────────────────────────────────────────
@@ -415,6 +431,7 @@ def get_kmeans_clusters(
     for p in profiles:
         formatted_profiles.append({
             "cluster_id": int(p["cluster_id"]),
+            "cluster_key": _resolve_cluster_key(p.get("cluster_name", "")),
             "cluster_name": p["cluster_name"],
             "user_count": int(p["user_count"]),
             "pct_of_userbase": float(p["pct_of_userbase"]),
@@ -440,6 +457,7 @@ def get_kmeans_clusters(
             "avg_quality_score": round(float(u["avg_quality_score"]), 2),
             "wishlist_rate_pct": round(float(u["wishlist_rate"]) * 100, 1),
             "cluster_id": int(u["cluster_id"]),
+            "cluster_key": _resolve_cluster_key(u.get("cluster_name", "")),
             "cluster_name": u["cluster_name"],
         })
 
@@ -512,6 +530,7 @@ def run_kmeans_clustering(
                 "avg_quality_score": round(u["avg_quality_score"], 2),
                 "wishlist_rate_pct": round(u["wishlist_rate"] * 100, 1),
                 "cluster_id": u["cluster_id"],
+                "cluster_key": u.get("cluster_key", _resolve_cluster_key(u.get("cluster_name", ""))),
                 "cluster_name": u["cluster_name"],
             }
             for u in user_rows
@@ -782,3 +801,107 @@ def refresh_rollups_endpoint(
         "daily": daily,
         "monthly": monthly
     }
+
+
+# ─────────────────────────────────────────────────────────────
+# 5. OLAP Operations (Drill-Down, Roll-Up, Slice & Dice)
+# ─────────────────────────────────────────────────────────────
+class OlapQueryRequest(BaseModel):
+    source: Optional[str] = "benchmark_10k"
+    level: Optional[str] = "month"
+    year: Optional[str] = None
+    month: Optional[str] = None
+    day: Optional[str] = None
+    category: Optional[str] = None
+    color: Optional[str] = None
+    device_type: Optional[str] = None
+    upload_method: Optional[str] = None
+    outcome: Optional[str] = None
+    price_bracket: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    search: Optional[str] = None
+    limit_records: Optional[int] = 40
+
+
+@router.get("/olap/options")
+def get_olap_options(
+    source: Optional[str] = "benchmark_10k",
+    _: Admin = Depends(get_current_admin)
+):
+    """Returns available distinct dimension values for OLAP Slice & Dice filters."""
+    norm_src = normalize_source(source)
+    return get_olap_filter_options(source=norm_src)
+
+
+@router.get("/olap/cube")
+def get_olap_cube(
+    source: Optional[str] = "benchmark_10k",
+    level: Optional[str] = "month",
+    year: Optional[str] = None,
+    month: Optional[str] = None,
+    day: Optional[str] = None,
+    category: Optional[str] = None,
+    color: Optional[str] = None,
+    device_type: Optional[str] = None,
+    upload_method: Optional[str] = None,
+    outcome: Optional[str] = None,
+    price_bracket: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    search: Optional[str] = None,
+    limit_records: int = 40,
+    _: Admin = Depends(get_current_admin)
+):
+    """
+    Executes an interactive OLAP query.
+    - Drill-Down: Pass child level with parent year/month/day.
+    - Roll-Up: Switch level to month or year.
+    - Slice: Pass single dimension constraint (e.g. category=Jackets).
+    - Dice: Pass multiple dimension constraints.
+    """
+    norm_src = normalize_source(source)
+    return execute_olap_cube_query(
+        source=norm_src,
+        level=level,
+        year=year,
+        month=month,
+        day=day,
+        category=category,
+        color=color,
+        device_type=device_type,
+        upload_method=upload_method,
+        outcome=outcome,
+        price_bracket=price_bracket,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        limit_records=limit_records,
+    )
+
+
+@router.post("/olap/cube")
+def post_olap_cube(
+    payload: OlapQueryRequest,
+    _: Admin = Depends(get_current_admin)
+):
+    """JSON POST alternative for multidimensional OLAP slicing and dicing."""
+    norm_src = normalize_source(payload.source)
+    return execute_olap_cube_query(
+        source=norm_src,
+        level=payload.level or "month",
+        year=payload.year,
+        month=payload.month,
+        day=payload.day,
+        category=payload.category,
+        color=payload.color,
+        device_type=payload.device_type,
+        upload_method=payload.upload_method,
+        outcome=payload.outcome,
+        price_bracket=payload.price_bracket,
+        date_from=payload.date_from,
+        date_to=payload.date_to,
+        search=payload.search,
+        limit_records=payload.limit_records or 40,
+    )
+
