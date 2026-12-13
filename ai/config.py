@@ -9,29 +9,28 @@ SUPPORTED_MIXED_PRECISION = ("no", "fp16", "bf16")
 
 @dataclass(slots=True)
 class CatVTONSettings:
-    """Minimal runtime configuration for the CatVTON service."""
+    """Runtime configuration for the FASHN VTON v1.5 service."""
 
-    base_model_path: str = "booksforcharlie/stable-diffusion-inpainting"
-    resume_path: str = "zhengchong/CatVTON"
+    weights_dir: str = "~/.cache/huggingface/hub/fashn-vton-1.5"
     width: int = 576
-    height: int = 768
-    mixed_precision: str = "fp16"
+    height: int = 864
+    mixed_precision: str = "bf16"
     device: str = "cuda"
-    num_inference_steps: int = 50
-    guidance_scale: float = 2.5
+    num_inference_steps: int = 30
+    guidance_scale: float = 1.5
     seed: int = 42
     supported_cloth_types: tuple[str, ...] = field(default_factory=lambda: SUPPORTED_CLOTH_TYPES)
 
     def __post_init__(self) -> None:
         if self.width <= 0 or self.height <= 0:
-            raise ValueError("CatVTON width and height must be positive integers.")
+            raise ValueError("FASHN VTON width and height must be positive integers.")
         if self.mixed_precision not in SUPPORTED_MIXED_PRECISION:
             raise ValueError(
                 f"Unsupported mixed_precision '{self.mixed_precision}'. "
                 f"Expected one of: {', '.join(SUPPORTED_MIXED_PRECISION)}."
             )
         if not self.device:
-            raise ValueError("CatVTON device cannot be empty.")
+            raise ValueError("FASHN VTON device cannot be empty.")
         normalized = self.device.lower()
         if normalized.startswith("cuda") or normalized == "cpu":
             self.device = normalized

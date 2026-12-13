@@ -11,6 +11,7 @@ dependencies = [
     "diffusers>=0.39.0",
     "fvcore>=0.1.5.post20221221",
     "ftfy>=6.3.1",
+    "fashn-vton",
     "gradio>=6.24.0",
     "huggingface-hub>=1.28.0",
     "matplotlib>=3.11.1",
@@ -57,6 +58,7 @@ include = ["ai*", "app*", "backend*", "dwm*", "model_api*"]
 [tool.uv.sources]
 torch = { index = "pytorch" }
 torchvision = { index = "pytorch" }
+fashn-vton = { git = "https://github.com/fashn-AI/fashn-vton-1.5.git" }
 
 [[tool.uv.index]]
 name = "pytorch"

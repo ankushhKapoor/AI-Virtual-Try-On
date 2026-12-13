@@ -29,7 +29,7 @@ def main() -> int:
         elapsed = time.perf_counter() - start
         actual_time = inference_result["processing_time_seconds"]
 
-        print(f"CatVTON inference status: SUCCESS")
+        print(f"FASHN VTON v1.5 inference status: SUCCESS")
         print(f"Processing time (reported): {actual_time:.3f}s")
         print(f"Processing time (wall clock): {elapsed:.3f}s")
         print(f"Output saved to: {output_path}")
@@ -37,7 +37,7 @@ def main() -> int:
         return 0
     except Exception as exc:  # pragma: no cover - explicit failure reporting in CLI
         elapsed = time.perf_counter() - start
-        print(f"CatVTON inference status: FAILURE")
+        print(f"FASHN VTON v1.5 inference status: FAILURE")
         print(f"Error: {exc}")
         print(f"Elapsed time before failure: {elapsed:.3f}s")
         return 1

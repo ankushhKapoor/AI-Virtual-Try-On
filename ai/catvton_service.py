@@ -1,52 +1,25 @@
 import logging
 import os
-import sys
 import time
 from pathlib import Path
 from typing import Any, Union
 
 import torch
-from diffusers.image_processor import VaeImageProcessor
-from huggingface_hub import snapshot_download
+from huggingface_hub import hf_hub_download
 from PIL import Image, UnidentifiedImageError
 
 from ai.config import (
     CatVTONSettings,
-    DEFAULT_SETTINGS,
     DEFAULT_CLOTH_TYPE,
+    DEFAULT_SETTINGS,
     SUPPORTED_CLOTH_TYPES,
 )
-
-
-# ---------------------------------------------------------------------------
-# CatVTON repository path
-# ---------------------------------------------------------------------------
-
-CATVTON_ROOT = Path(__file__).resolve().parent / "CatVTON"
-
-if str(CATVTON_ROOT) not in sys.path:
-    sys.path.insert(0, str(CATVTON_ROOT))
-
-
-from model.cloth_masker import AutoMasker
-from model.pipeline import CatVTONPipeline
-
-from utils import (
-    init_weight_dtype,
-    resize_and_crop,
-    resize_and_padding,
-)
-
 
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Exceptions
-# ---------------------------------------------------------------------------
-
 class CatVTONServiceError(RuntimeError):
-    """Base error for CatVTON service failures."""
+    """Base error for virtual try-on service failures."""
 
 
 class InvalidImageError(CatVTONServiceError):
@@ -54,18 +27,15 @@ class InvalidImageError(CatVTONServiceError):
 
 
 class UnsupportedClothTypeError(CatVTONServiceError):
-    """Raised when a cloth type is not supported by the mask generation model."""
+    """Raised when a cloth type is not supported."""
 
 
 class InvalidConfigurationError(CatVTONServiceError):
     """Raised when service configuration is missing or invalid."""
 
 
-# ---------------------------------------------------------------------------
-# CatVTON Service
-# ---------------------------------------------------------------------------
-
 class CatVTONService:
+    """Compatibility service backed by FASHN VTON v1.5."""
 
     _instance: "CatVTONService | None" = None
     _initialized = False
@@ -73,435 +43,173 @@ class CatVTONService:
     def __new__(cls, *args, **kwargs):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
-
         return cls._instance
 
-    def __init__(
-        self,
-        config: CatVTONSettings | None = None,
-        **kwargs: Any,
-    ):
+    def __init__(self, config: CatVTONSettings | None = None, **kwargs: Any):
         if getattr(self, "_initialized", False):
             return
 
-        if config is not None:
-            self.config = config
-        else:
-            self.config = (
-                CatVTONSettings(**kwargs)
-                if kwargs
-                else DEFAULT_SETTINGS
-            )
-
-        self.device = self._resolve_device(
-            self.config.device
-        )
-
+        self.config = config or (CatVTONSettings(**kwargs) if kwargs else DEFAULT_SETTINGS)
+        self.device = self._resolve_device(self.config.device)
         self.width = self.config.width
         self.height = self.config.height
         self.mixed_precision = self.config.mixed_precision
-
-        # CPU does not support the configured mixed precision mode.
-        if self.device == "cpu" and self.mixed_precision != "no":
-            self.mixed_precision = "no"
-
         self.pipeline = None
         self.mask_processor = None
         self.automasker = None
-
-        self.repo_path = self._resolve_repo_path()
-
+        self.repo_path = self._resolve_weights_dir()
         self._load_model()
-
         self._initialized = True
-
-    # -----------------------------------------------------------------------
-    # Device
-    # -----------------------------------------------------------------------
 
     @staticmethod
     def _resolve_device(device: str) -> str:
-
-        if not device:
-            device = (
-                "cuda"
-                if torch.cuda.is_available()
-                else "cpu"
-            )
-
-        normalized = device.lower()
-
-        if normalized.startswith("cuda"):
-
-            if not torch.cuda.is_available():
-
-                logger.warning(
-                    "CUDA requested but not available. "
-                    "Falling back to CPU."
-                )
-
-                return "cpu"
-
-            return normalized
-
+        if device.lower().startswith("cuda") and torch.cuda.is_available():
+            return device.lower()
+        if device.lower().startswith("cuda"):
+            logger.warning("CUDA requested but unavailable; falling back to CPU.")
         return "cpu"
 
-    # -----------------------------------------------------------------------
-    # CatVTON repository
-    # -----------------------------------------------------------------------
-
-    @staticmethod
-    def _resolve_repo_path() -> str:
-
-        candidates = [
-            Path(__file__).resolve().parent / "CatVTON",
-            Path.cwd() / "ai" / "CatVTON",
-            Path.cwd() / "CatVTON",
-        ]
-
-        for candidate in candidates:
-
-            if (
-                candidate.exists()
-                and (candidate / "model").exists()
-            ):
-                return str(candidate)
-
-        raise FileNotFoundError(
-            "CatVTON repository not found. "
-            "Clone it into ai/CatVTON before using "
-            "CatVTONService."
-        )
-
-    # -----------------------------------------------------------------------
-    # Model loading
-    # -----------------------------------------------------------------------
-
     def _load_model(self) -> None:
-
-        if (
-            self.pipeline is not None
-            and self.automasker is not None
-        ):
+        if self.pipeline is not None:
             return
 
-        # snapshot_download reuses Hugging Face's existing local snapshot on
-        # later process restarts. `cache_dir` is optional so the standard
-        # persistent Hugging Face cache remains the default.
-        snapshot_options = {"repo_id": self.config.resume_path}
-        if os.getenv("HF_HUB_CACHE"):
-            snapshot_options["cache_dir"] = os.environ["HF_HUB_CACHE"]
-        self.repo_path = snapshot_download(
-            **snapshot_options,
-        )
+        try:
+            from fashn_vton import TryOnPipeline
+        except ImportError as exc:
+            raise InvalidConfigurationError(
+                "FASHN VTON v1.5 is not installed. Install the fashn-vton package "
+                "and its model dependencies before starting inference."
+            ) from exc
 
-        logger.info(
-            "Loading CatVTON pipeline from %s on %s with precision=%s",
-            self.repo_path,
-            self.device,
-            self.mixed_precision,
-        )
-
-        self.pipeline = CatVTONPipeline(
-            base_ckpt=self.config.base_model_path,
-            attn_ckpt=self.repo_path,
-            attn_ckpt_version="mix",
-            weight_dtype=init_weight_dtype(
-                self.mixed_precision
-            ),
-            use_tf32=False,
+        self._ensure_weights()
+        logger.info("Loading FASHN VTON v1.5 from %s on %s", self.repo_path, self.device)
+        self.pipeline = TryOnPipeline(
+            weights_dir=self.repo_path,
             device=self.device,
         )
 
-        self.mask_processor = VaeImageProcessor(
-            vae_scale_factor=8,
-            do_normalize=False,
-            do_binarize=True,
-            do_convert_grayscale=True,
-        )
+    def _resolve_weights_dir(self) -> str:
+        configured = Path(self.config.weights_dir).expanduser()
+        if configured.is_absolute():
+            return str(configured)
+        return str(Path(__file__).resolve().parent.parent / configured)
 
-        self.automasker = AutoMasker(
-            densepose_ckpt=os.path.join(
-                self.repo_path,
-                "DensePose",
-            ),
-            schp_ckpt=os.path.join(
-                self.repo_path,
-                "SCHP",
-            ),
-            device=self.device,
+    def _ensure_weights(self) -> None:
+        weights_dir = Path(self.repo_path)
+        required_files = (
+            weights_dir / "model.safetensors",
+            weights_dir / "dwpose" / "yolox_l.onnx",
+            weights_dir / "dwpose" / "dw-ll_ucoco_384.onnx",
         )
+        if all(path.is_file() for path in required_files):
+            return
 
-    # -----------------------------------------------------------------------
-    # Image handling
-    # -----------------------------------------------------------------------
+        weights_dir.mkdir(parents=True, exist_ok=True)
+        logger.info("Downloading missing FASHN VTON v1.5 weights into %s", weights_dir)
+        try:
+            hf_hub_download(
+                repo_id="fashn-ai/fashn-vton-1.5",
+                filename="model.safetensors",
+                local_dir=str(weights_dir),
+            )
+            for filename in ("yolox_l.onnx", "dw-ll_ucoco_384.onnx"):
+                hf_hub_download(
+                    repo_id="fashn-ai/DWPose",
+                    filename=filename,
+                    local_dir=str(weights_dir / "dwpose"),
+                )
+        except Exception as exc:
+            raise InvalidConfigurationError(
+                f"Could not download FASHN VTON v1.5 weights into {weights_dir}. "
+                "Check network access and Hugging Face availability."
+            ) from exc
 
     @staticmethod
-    def _coerce_image(
-        image: Union[str, Path, Image.Image],
-        label: str,
-    ) -> Image.Image:
-
+    def _coerce_image(image: Union[str, Path, Image.Image], label: str) -> Image.Image:
         if isinstance(image, Image.Image):
             return image.convert("RGB")
-
-        if isinstance(
-            image,
-            (str, os.PathLike),
-        ):
-
+        if isinstance(image, (str, os.PathLike)):
             path = Path(image)
-
             if not path.exists():
-
-                raise InvalidImageError(
-                    f"{label} image not found: {path}"
-                )
-
+                raise InvalidImageError(f"{label} image not found: {path}")
             try:
-
                 with Image.open(path) as opened:
                     return opened.convert("RGB")
-
-            except (
-                FileNotFoundError,
-                OSError,
-                UnidentifiedImageError,
-            ) as exc:
-
-                raise InvalidImageError(
-                    f"{label} image could not be opened: {path}"
-                ) from exc
-
-        raise InvalidImageError(
-            f"{label} image must be a PIL Image "
-            "or a valid image path."
-        )
-
-    # -----------------------------------------------------------------------
-    # Cloth type validation
-    # -----------------------------------------------------------------------
+            except (FileNotFoundError, OSError, UnidentifiedImageError) as exc:
+                raise InvalidImageError(f"{label} image could not be opened: {path}") from exc
+        raise InvalidImageError(f"{label} image must be a PIL Image or a valid image path.")
 
     @staticmethod
-    def _validate_cloth_type(
-        cloth_type: str,
-    ) -> str:
-
-        normalized = str(
-            cloth_type
-        ).lower()
-
+    def _validate_cloth_type(cloth_type: str) -> str:
+        normalized = str(cloth_type).lower()
         if normalized not in SUPPORTED_CLOTH_TYPES:
-
             raise UnsupportedClothTypeError(
-                "Unsupported cloth type '"
-                f"{cloth_type}'. "
-                "Supported values: "
+                f"Unsupported cloth type '{cloth_type}'. Supported values: "
                 f"{', '.join(SUPPORTED_CLOTH_TYPES)}"
             )
-
         return normalized
 
-    # -----------------------------------------------------------------------
-    # Save result
-    # -----------------------------------------------------------------------
+    @staticmethod
+    def _map_category(cloth_type: str) -> str:
+        if cloth_type in {"upper", "inner", "outer"}:
+            return "tops"
+        if cloth_type == "lower":
+            return "bottoms"
+        return "one-pieces"
 
-    def save_result(
-        self,
-        result: Image.Image,
-        output_path: Union[str, Path],
-    ) -> Path:
-
+    def save_result(self, result: Image.Image, output_path: Union[str, Path]) -> Path:
         output = Path(output_path)
-
-        output.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
+        output.parent.mkdir(parents=True, exist_ok=True)
         result.save(output)
-
-        logger.info(
-            "Saved CatVTON result to %s",
-            output,
-        )
-
+        logger.info("Saved FASHN VTON result to %s", output)
         return output
-
-    # -----------------------------------------------------------------------
-    # Try-on
-    # -----------------------------------------------------------------------
 
     def try_on(
         self,
         person_image: Union[str, Path, Image.Image],
         cloth_image: Union[str, Path, Image.Image],
         cloth_type: str = DEFAULT_CLOTH_TYPE,
-        num_inference_steps: int = 50,
-        guidance_scale: float = 2.5,
+        num_inference_steps: int = 30,
+        guidance_scale: float = 1.5,
         seed: int = 42,
     ) -> dict[str, Any]:
-
-        # ---------------------------------------------------------------
-        # Validate configuration
-        # ---------------------------------------------------------------
-
         if num_inference_steps <= 0:
-
-            raise InvalidConfigurationError(
-                "num_inference_steps must be greater than zero."
-            )
-
+            raise InvalidConfigurationError("num_inference_steps must be greater than zero.")
         if guidance_scale <= 0:
+            raise InvalidConfigurationError("guidance_scale must be greater than zero.")
 
-            raise InvalidConfigurationError(
-                "guidance_scale must be greater than zero."
-            )
-
-        # ---------------------------------------------------------------
-        # Validate cloth type
-        # ---------------------------------------------------------------
-
-        normalized_cloth_type = (
-            self._validate_cloth_type(
-                cloth_type
-            )
-        )
-
-        # ---------------------------------------------------------------
-        # Load input images
-        # ---------------------------------------------------------------
-
-        person = self._coerce_image(
-            person_image,
-            "person",
-        )
-
-        garment = self._coerce_image(
-            cloth_image,
-            "garment",
-        )
-
-        # ---------------------------------------------------------------
-        # Resize images
-        # ---------------------------------------------------------------
-
-        person_resized = resize_and_crop(
-            person,
-            (
-                self.width,
-                self.height,
-            ),
-        )
-
-        cloth_resized = resize_and_padding(
-            garment,
-            (
-                self.width,
-                self.height,
-            ),
-        )
-
-        # ---------------------------------------------------------------
-        # Ensure models are loaded
-        # ---------------------------------------------------------------
-
-        if (
-            self.automasker is None
-            or self.pipeline is None
-            or self.mask_processor is None
-        ):
+        normalized_cloth_type = self._validate_cloth_type(cloth_type)
+        person = self._coerce_image(person_image, "person")
+        garment = self._coerce_image(cloth_image, "garment")
+        if self.pipeline is None:
             self._load_model()
 
-        # ---------------------------------------------------------------
-        # Start processing
-        # ---------------------------------------------------------------
-
         start = time.perf_counter()
-
-        # ---------------------------------------------------------------
-        # Generate clothing mask
-        # ---------------------------------------------------------------
-
-        mask = self.automasker(
-            person_resized,
-            normalized_cloth_type,
-        )["mask"]
-
-        mask = self.mask_processor.blur(
-            mask,
-            blur_factor=9,
-        )
-
-        # ---------------------------------------------------------------
-        # Random generator
-        # ---------------------------------------------------------------
-
-        generator = None
-
-        if seed != -1:
-
-            generator = (
-                torch.Generator(
-                    device=self.device
-                ).manual_seed(seed)
-            )
-
-        # ---------------------------------------------------------------
-        # Run CatVTON
-        # ---------------------------------------------------------------
-
-        result = self.pipeline(
-            image=person_resized,
-            condition_image=cloth_resized,
-            mask=mask,
-            num_inference_steps=num_inference_steps,
+        output = self.pipeline(
+            person_image=person,
+            garment_image=garment,
+            category=self._map_category(normalized_cloth_type),
+            num_timesteps=num_inference_steps,
             guidance_scale=guidance_scale,
-            generator=generator,
-        )[0]
-
-        # ---------------------------------------------------------------
-        # Processing time
-        # ---------------------------------------------------------------
-
-        elapsed = (
-            time.perf_counter()
-            - start
+            seed=seed,
         )
-
-        # ---------------------------------------------------------------
-        # Return result
-        # ---------------------------------------------------------------
+        result = output.images[0]
+        elapsed = time.perf_counter() - start
+        preservation_mask = Image.new("L", result.size, 0)
 
         return {
             "result": result,
-
-            # Retained in-memory by the API only.  It lets the evaluation
-            # layer score preservation outside the region CatVTON edited.
-            "garment_mask": mask,
-            "person_image": person_resized,
-
-            "processing_time_seconds": round(
-                elapsed,
-                3,
-            ),
-
+            "garment_mask": preservation_mask,
+            "person_image": person.resize(result.size, Image.Resampling.BICUBIC),
+            "processing_time_seconds": round(elapsed, 3),
             "image_info": {
-                "width": self.width,
-                "height": self.height,
-
-                "person_size": person_resized.size,
-
-                "garment_size": cloth_resized.size,
+                "width": result.width,
+                "height": result.height,
+                "person_size": person.size,
+                "garment_size": garment.size,
             },
-
             "cloth_type": normalized_cloth_type,
-
-            "num_inference_steps": (
-                num_inference_steps
-            ),
-
+            "num_inference_steps": num_inference_steps,
             "guidance_scale": guidance_scale,
-
             "seed": seed,
         }
