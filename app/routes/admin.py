@@ -24,7 +24,7 @@ def admin_login(
     password: str,
     db: Session = Depends(get_db)
 ):
-    admin = db.query(Admin).filter(Admin.email == email).first()
+    za = db.query(Admin).filter(Admin.email == email).first()
 
     if not admin:
         raise HTTPException(
