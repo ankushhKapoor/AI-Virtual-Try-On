@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Union
 
 import torch
+import numpy as np
 from diffusers.image_processor import VaeImageProcessor
 from huggingface_hub import snapshot_download
 from PIL import Image, UnidentifiedImageError
@@ -336,6 +337,7 @@ class CatVTONService:
         self,
         person_image: Union[str, Path, Image.Image],
         cloth_image: Union[str, Path, Image.Image],
+        lower_cloth_image: Union[str, Path, Image.Image] | None = None,
         cloth_type: str = DEFAULT_CLOTH_TYPE,
         num_inference_steps: int = 50,
         guidance_scale: float = 2.5,
@@ -382,6 +384,12 @@ class CatVTONService:
             "garment",
         )
 
+        lower_garment = (
+            self._coerce_image(lower_cloth_image, "lower garment")
+            if lower_cloth_image is not None
+            else None
+        )
+
         # ---------------------------------------------------------------
         # Resize images
         # ---------------------------------------------------------------
@@ -401,6 +409,13 @@ class CatVTONService:
                 self.height,
             ),
         )
+
+        if lower_garment is not None:
+            cloth_resized = self._compose_garments(
+                garment,
+                lower_garment,
+                (self.width, self.height),
+            )
 
         # ---------------------------------------------------------------
         # Ensure models are loaded
@@ -423,10 +438,23 @@ class CatVTONService:
         # Generate clothing mask
         # ---------------------------------------------------------------
 
-        mask = self.automasker(
-            person_resized,
-            normalized_cloth_type,
-        )["mask"]
+        if lower_garment is None:
+            mask = self.automasker(
+                person_resized,
+                normalized_cloth_type,
+            )["mask"]
+        else:
+            upper_mask = self.automasker(person_resized, "upper")["mask"]
+            lower_mask = self.automasker(person_resized, "lower")["mask"]
+            upper_mask = upper_mask.convert("L")
+            lower_mask = lower_mask.convert("L")
+            mask = Image.fromarray(
+                np.maximum(
+                    np.array(upper_mask),
+                    np.array(lower_mask),
+                ).astype(np.uint8)
+            )
+            normalized_cloth_type = "overall"
 
         mask = self.mask_processor.blur(
             mask,
@@ -493,6 +521,7 @@ class CatVTONService:
                 "person_size": person_resized.size,
 
                 "garment_size": cloth_resized.size,
+                "lower_garment_size": lower_garment.size if lower_garment else None,
             },
 
             "cloth_type": normalized_cloth_type,
@@ -505,3 +534,23 @@ class CatVTONService:
 
             "seed": seed,
         }
+
+    @staticmethod
+    def _compose_garments(
+        upper: Image.Image,
+        lower: Image.Image,
+        size: tuple[int, int],
+    ) -> Image.Image:
+        """Arrange two garment references vertically on a clean white canvas."""
+        width, height = size
+        canvas = Image.new("RGB", size, "white")
+        padding = max(8, round(width * 0.04))
+        half_height = height // 2
+        upper.thumbnail((width - 2 * padding, half_height - 2 * padding), Image.Resampling.LANCZOS)
+        lower.thumbnail((width - 2 * padding, half_height - 2 * padding), Image.Resampling.LANCZOS)
+        canvas.paste(upper, ((width - upper.width) // 2, (half_height - upper.height) // 2))
+        canvas.paste(
+            lower,
+            ((width - lower.width) // 2, half_height + (half_height - lower.height) // 2),
+        )
+        return canvas

@@ -32,6 +32,10 @@ _UPPER_PATTERN = re.compile(
     r"hoodies?|sweatshirts?|sweaters?|cardigans?|polos?|kurtas?|tees?)\b",
     re.IGNORECASE,
 )
+_LOWER_CATEGORY_PATTERN = re.compile(
+    r"\b(?:bottoms?|lower[ -]?body|denim)\b",
+    re.IGNORECASE,
+)
 SUPPORTED_CLOTH_TYPES = frozenset({"upper", "lower", "overall", "inner", "outer"})
 
 
@@ -40,7 +44,7 @@ def detect_garment_type(*values: object) -> Optional[str]:
     text = " ".join(str(value or "") for value in values)
     if _OVERALL_PATTERN.search(text) or _ETHNIC_TOP_AND_BOTTOM_PATTERN.search(text):
         return "overall"
-    if _LOWER_PATTERN.search(text):
+    if _LOWER_PATTERN.search(text) or _LOWER_CATEGORY_PATTERN.search(text):
         return "lower"
     if _UPPER_PATTERN.search(text):
         return "upper"

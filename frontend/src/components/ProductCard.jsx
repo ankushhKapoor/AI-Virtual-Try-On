@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import Badge from './Badge'
 import TryOnButton from './TryOnButton'
 import WishlistButton from './WishlistButton'
-import useTryOn from '../hooks/useTryOn'
 import SafeImage from './SafeImage'
 
 function ProductCard({ product, onWishlist, onTryOn, className = '' }) {
@@ -43,11 +42,8 @@ function ProductCard({ product, onWishlist, onTryOn, className = '' }) {
   }
 
   const navigate = useNavigate()
-  const { selectProduct } = useTryOn()
-
   function handleTryOn(e) {
     if (e) e.stopPropagation()
-    selectProduct(product)
     if (onTryOn) {
       onTryOn(product)
     } else {

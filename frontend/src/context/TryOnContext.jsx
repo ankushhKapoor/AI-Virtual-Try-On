@@ -4,6 +4,8 @@ import TryOnContext from './tryOnStore'
 function TryOnProvider({ children }) {
   const [userPhoto, setUserPhoto] = useState(null)
   const [selectedProduct, setSelectedProduct] = useState(null)
+  const [selectedLowerProduct, setSelectedLowerProduct] = useState(null)
+  const [selectionSlot, setSelectionSlot] = useState('top')
   const [tryOnResult, setTryOnResult] = useState(null)
   const [processingState, setProcessingState] = useState('IDLE')
   const [processingError, setProcessingError] = useState('')
@@ -16,7 +18,14 @@ function TryOnProvider({ children }) {
 
   const selectProduct = useCallback((product, selectedSize = null) => {
     setSelectedProduct({ ...product, selectedSize })
+    setSelectionSlot('top')
   }, [])
+  const selectLowerProduct = useCallback((product, selectedSize = null) => {
+    setSelectedLowerProduct(product ? { ...product, selectedSize } : null)
+    setSelectionSlot('bottom')
+  }, [])
+  const clearSelectedProduct = useCallback(() => setSelectedProduct(null), [])
+  const clearSelectedLowerProduct = useCallback(() => setSelectedLowerProduct(null), [])
 
   const setPhoto = useCallback((file) => {
     const previewUrl = URL.createObjectURL(file)
@@ -47,7 +56,7 @@ function TryOnProvider({ children }) {
     setLooks((current) => current.map((look) => ({ ...look, favorite: look.id === lookId })))
   }, [])
 
-  return <TryOnContext.Provider value={{ userPhoto, selectedProduct, selectProduct, setPhoto, clearPhoto, tryOnResult, setTryOnResult, processingState, setProcessingState, processingError, setProcessingError, looks, addLook, updateLook, removeLook, favoriteLookId, chooseFavorite }}>{children}</TryOnContext.Provider>
+  return <TryOnContext.Provider value={{ userPhoto, selectedProduct, selectProduct, clearSelectedProduct, selectedLowerProduct, selectLowerProduct, clearSelectedLowerProduct, selectionSlot, setSelectionSlot, setPhoto, clearPhoto, tryOnResult, setTryOnResult, processingState, setProcessingState, processingError, setProcessingError, looks, addLook, updateLook, removeLook, favoriteLookId, chooseFavorite }}>{children}</TryOnContext.Provider>
 
 }
 

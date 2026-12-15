@@ -150,7 +150,9 @@ def health():
 async def tryon(
     person_image: UploadFile = File(...),
     cloth_url: Optional[str] = Form(None),
+    lower_cloth_url: Optional[str] = Form(None),
     cloth_image: Optional[UploadFile] = File(None),
+    lower_cloth_image: Optional[UploadFile] = File(None),
     cloth_type: Optional[str] = Form(None),
     garment_name: Optional[str] = Form(None),
     garment_category: Optional[str] = Form(None),
@@ -180,14 +182,19 @@ async def tryon(
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f'Invalid cloth image: {exc}') from exc
 
+    lower_cloth_pil = _fetch_image_from_url(lower_cloth_url) if lower_cloth_url else None
+    if lower_cloth_image is not None:
+        lower_cloth_pil = await _read_uploaded_image(lower_cloth_image, 'lower garment')
+
     ground_truth_pil = None
     if ground_truth_image is not None:
         ground_truth_pil = await _read_uploaded_image(ground_truth_image, 'ground-truth')
 
     resolved_cloth_type = resolve_garment_type(
-        cloth_type,
         garment_name,
         garment_category,
+        cloth_url or '',
+        cloth_type,
     )
     logger.info(
         'Try-on garment type resolved to %s (name=%r, category=%r)',
@@ -208,6 +215,7 @@ async def tryon(
         output = service.try_on(
             person_image=person_pil,
             cloth_image=cloth_pil,
+            lower_cloth_image=lower_cloth_pil,
             cloth_type=resolved_cloth_type,
             num_inference_steps=num_inference_steps,
             guidance_scale=guidance_scale,
