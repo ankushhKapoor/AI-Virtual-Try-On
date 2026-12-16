@@ -73,7 +73,7 @@ async function recordTryOnEvent({ success, failureReason, product, processingTim
 
 function Processing() {
   const navigate = useNavigate()
-  const { userPhoto, selectedProduct, addLook, updateLook, setProcessingState, setProcessingError } = useTryOn()
+  const { userPhoto, selectedProduct, selectedLowerProduct, addLook, updateLook, setProcessingState, setProcessingError } = useTryOn()
   const [progress, setProgress] = useState(10)
   const [apiError, setApiError] = useState(null)
   const resultId = useRef('tryon-' + Date.now())
@@ -90,6 +90,7 @@ function Processing() {
       id: resultId.current,
       productId: prodId,
       product: selectedProduct,
+      lowerProduct: selectedLowerProduct,
       userPhoto,
       resultImage: null,
       createdAt: new Date().toISOString(),
@@ -116,6 +117,12 @@ function Processing() {
           (selectedProduct.images && selectedProduct.images[0])
         if (!clothImageUrl) throw new Error('No clothing image URL found for this product.')
         formData.append('cloth_url', clothImageUrl)
+
+        if (selectedLowerProduct) {
+          const lowerImageUrl = selectedLowerProduct.image || selectedLowerProduct.images?.[0]
+          if (!lowerImageUrl) throw new Error('No image found for the selected bottom garment.')
+          formData.append('lower_cloth_url', lowerImageUrl)
+        }
 
         const clothType = detectClothType(selectedProduct)
         formData.append('cloth_type', clothType)
@@ -177,7 +184,7 @@ function Processing() {
     }
 
     runTryOn()
-  }, [addLook, updateLook, navigate, selectedProduct, userPhoto])
+  }, [addLook, updateLook, navigate, selectedProduct, selectedLowerProduct, userPhoto])
 
   if (!userPhoto || !selectedProduct) {
     return (
@@ -219,7 +226,7 @@ function Processing() {
                 : "We're generating your virtual try-on using AI. This may take a minute."}
             </p>
             <div className="mt-10 text-left">
-              <ProcessingAnimation photo={userPhoto} product={selectedProduct} progress={progress} />
+            <ProcessingAnimation photo={userPhoto} product={selectedProduct} lowerProduct={selectedLowerProduct} progress={progress} />
             </div>
             <div className="mt-8 text-left">
               <ProcessingSteps progress={progress} />

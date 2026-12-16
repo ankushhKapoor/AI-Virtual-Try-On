@@ -88,7 +88,7 @@ function OlapKpiGrid({ kpis }) {
           <AlertTriangle size={16} className="text-danger" />
         </div>
         <p className="mt-2 text-2xl font-extrabold text-danger">
-          {kpis?.failure_rate_pct || 0}%
+          {kpis?.failure_rate_pct || 0}%  
         </p>
         <span className="text-[11px] text-muted">
           {kpis?.failed_tryons?.toLocaleString() || 0} issues / retries

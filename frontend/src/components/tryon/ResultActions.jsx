@@ -1,4 +1,4 @@
-import { Check, Download, ExternalLink, Share2, Sparkles } from 'lucide-react'
+import { Check, Download, Share2, Sparkles } from 'lucide-react'
 import Button from '../Button'
 
 function ResultActions({
@@ -7,7 +7,6 @@ function ResultActions({
   onSave,
   onDownload,
   onTryAnother,
-  onViewProduct,
   onShare,
 }) {
   const hasImage = Boolean(result?.resultImage)
@@ -31,10 +30,7 @@ function ResultActions({
           {isSaved ? 'Saved Look' : 'Save Look'}
         </Button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Button size="sm" variant="ghost" onClick={onViewProduct} icon={ExternalLink}>
-          View Product
-        </Button>
+      <div className="grid gap-3 sm:grid-cols-2">
         <Button size="sm" variant="ghost" onClick={onShare} icon={Share2}>
           Share
         </Button>

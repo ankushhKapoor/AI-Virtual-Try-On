@@ -48,6 +48,9 @@ function TryOnResult() {
   }
 
   const product = result.product || {}
+  const lowerProduct = result.lowerProduct || null
+  const garments = [product, lowerProduct].filter(Boolean)
+  const clothingLabel = garments.map((garment) => garment.title || garment.name).filter(Boolean).join(' + ')
   const displayPrice =
     typeof product.price === 'number'
       ? `₹${product.price.toLocaleString('en-IN')}`
@@ -60,6 +63,7 @@ function TryOnResult() {
       id: result.id,
       productId: result.productId || product.asin || product.id,
       product,
+      lowerProduct,
       userPhoto: result.userPhoto,
       resultImage: result.resultImage,
       evaluationMetrics: result.evaluationMetrics,
@@ -82,7 +86,7 @@ function TryOnResult() {
       await navigator
         .share({
           title: 'My Trayo Try-On',
-          text: `I tried on ${product.name || product.title} with Trayo.`,
+          text: `I tried on ${clothingLabel} with Trayo.`,
         })
         .catch(() => {})
     }
@@ -107,7 +111,7 @@ function TryOnResult() {
               Your New Look
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-7 text-muted">
-              Here's how your selected clothing looks in your virtual try-on.
+                Here's how your selected outfit looks in your virtual try-on.
             </p>
           </div>
           <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.75fr)] lg:gap-16">
@@ -121,12 +125,18 @@ function TryOnResult() {
             </section>
             <section className="rounded-md border border-line bg-surface p-5 sm:p-7">
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent">
-                Selected Clothing
+                {lowerProduct ? 'Selected Outfit' : 'Selected Clothing'}
               </p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-[-0.03em] text-ink">
-                {product.title || product.name}
-              </h2>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
+              <div className="mt-3 space-y-3">
+                {garments.map((garment, index) => (
+                  <div key={garment.id || garment.asin || index} className="flex items-center gap-3">
+                    {(garment.image || garment.images?.[0]) ? <img src={garment.image || garment.images[0]} alt={garment.title || garment.name || 'Selected garment'} className="size-16 rounded border border-line bg-canvas object-contain" /> : null}
+                    <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold tracking-[-0.03em] text-ink">{garment.title || garment.name}</h2><p className="mt-1 text-sm text-muted">{garment.category || 'Clothing'}</p></div>
+                    {(garment.asin || garment.id) ? <Button size="sm" variant="outline" onClick={() => navigate(`/products/${garment.asin || garment.id}`)}>View</Button> : null}
+                  </div>
+                ))}
+              </div>
+              {!lowerProduct ? <div className="mt-4 flex flex-wrap items-center gap-3">
                 <p className="text-lg font-semibold text-ink">{displayPrice}</p>
                 <span className="h-4 w-px bg-line-strong" aria-hidden="true" />
                 {product.rating ? (
@@ -139,12 +149,12 @@ function TryOnResult() {
                     {product.rating}
                   </span>
                 ) : null}
-              </div>
-              <p className="mt-3 text-sm text-muted">
+              </div> : null}
+              {!lowerProduct ? <p className="mt-3 text-sm text-muted">
                 {product.category || 'Clothing'}
                 {product.color ? ` · ${product.color}` : ''}
                 {product.selectedSize ? ` · Size ${product.selectedSize}` : ''}
-              </p>
+              </p> : null}
               <dl className="mt-7 space-y-4 border-y border-line py-6 text-sm">
                 <div className="flex items-center justify-between">
                   <dt className="text-muted">Your Photo</dt>
@@ -153,9 +163,9 @@ function TryOnResult() {
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
-                  <dt className="text-muted">Selected Clothing</dt>
+                  <dt className="text-muted">{lowerProduct ? 'Selected Outfit' : 'Selected Clothing'}</dt>
                   <dd className="max-w-[12rem] truncate font-semibold text-ink">
-                    {product.title || product.name}
+                    {clothingLabel}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
@@ -171,9 +181,6 @@ function TryOnResult() {
                 onSave={handleSave}
                 onDownload={handleDownload}
                 onTryAnother={() => navigate('/products')}
-                onViewProduct={() =>
-                  navigate(`/products/${result.productId || product.asin || product.id}`)
-                }
                 onShare={handleShare}
               />
             </section>

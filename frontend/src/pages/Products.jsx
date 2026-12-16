@@ -15,6 +15,7 @@ import ProductSort from '../components/products/ProductSort'
 import useWishlist from '../hooks/useWishlist'
 import useTryOn from '../hooks/useTryOn'
 import { fetchJsonWithCache, TTL_SEARCH } from '../utils/apiCache'
+import { detectClothType } from '../utils/clothType'
 
 
 import { API_BASE_URL } from '../services/urls'
@@ -218,6 +219,7 @@ function Products() {
 
   const {
     selectProduct,
+    selectLowerProduct,
   } = useTryOn()
 
 
@@ -339,6 +341,11 @@ function Products() {
       const product = toLinkedTryOnProduct(data)
       if (!product.asin || !product.image) {
         throw new Error('This clothing product does not have an image available for try-on.')
+      }
+      if (searchParams.get('select') === 'bottom') {
+        selectLowerProduct(product)
+        navigate('/try-on')
+        return
       }
       selectProduct(product)
       navigate('/upload', {
@@ -614,6 +621,15 @@ function Products() {
 
 
   function startTryOn(product) {
+    const explicitSlot = searchParams.get('select')
+    const selectingBottom = explicitSlot
+      ? explicitSlot === 'bottom'
+      : detectClothType(product) === 'lower'
+    if (selectingBottom) {
+      selectLowerProduct(product)
+      navigate('/try-on')
+      return
+    }
     selectProduct(product)
 
     navigate(
@@ -630,6 +646,7 @@ function Products() {
             product.asin,
 
           product,
+          selectionSlot: selectingBottom ? 'bottom' : 'top',
         },
       }
     )

@@ -1,6 +1,6 @@
 import { ArrowRight, Check, ExternalLink, Heart, Star } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import Button from '../components/Button'
 import EmptyState from '../components/EmptyState'
@@ -17,6 +17,7 @@ import useWishlist from '../hooks/useWishlist'
 import useTryOn from '../hooks/useTryOn'
 import { fetchJsonWithCache, TTL_PRODUCT, TTL_SEARCH } from '../utils/apiCache'
 import CompleteTheLook from '../components/CompleteTheLook'
+import { detectClothType } from '../utils/clothType'
 
 
 import { API_BASE_URL } from '../services/urls'
@@ -153,6 +154,7 @@ function ProductDetails() {
   const { id } = useParams()
 
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [product, setProduct] =
     useState(null)
@@ -178,6 +180,7 @@ function ProductDetails() {
 
   const {
     selectProduct,
+    selectLowerProduct,
   } = useTryOn()
 
 
@@ -386,11 +389,19 @@ function ProductDetails() {
       return
     }
 
+    const explicitSlot = new URLSearchParams(location.search).get('select')
+      || location.state?.selectionSlot
+    const selectingBottom = explicitSlot
+      ? explicitSlot === 'bottom'
+      : detectClothType(product) === 'lower'
 
-    selectProduct(
-      product
-    )
+    if (selectingBottom) {
+      selectLowerProduct(product, selectedSize)
+      navigate('/try-on')
+      return
+    }
 
+    selectProduct(product, selectedSize)
 
     navigate(
       '/upload',
@@ -422,6 +433,17 @@ function ProductDetails() {
   function handleRelatedTryOn(
     relatedProduct
   ) {
+
+    const explicitSlot = new URLSearchParams(location.search).get('select')
+      || location.state?.selectionSlot
+    const selectingBottom = explicitSlot
+      ? explicitSlot === 'bottom'
+      : detectClothType(relatedProduct) === 'lower'
+    if (selectingBottom) {
+      selectLowerProduct(relatedProduct)
+      navigate('/try-on')
+      return
+    }
 
     selectProduct(
       relatedProduct

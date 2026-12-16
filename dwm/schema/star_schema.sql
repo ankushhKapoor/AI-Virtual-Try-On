@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS agg_tryon_daily (
     unique_active_users INT NOT NULL,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
+    
 -- Monthly Try-on Rollup
 CREATE TABLE IF NOT EXISTS agg_tryon_monthly (
     year_month VARCHAR(7) PRIMARY KEY COMMENT 'Format: YYYY-MM',
