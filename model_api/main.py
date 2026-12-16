@@ -17,6 +17,8 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 from dotenv import load_dotenv
 
+from ai.preprocess import preprocess_person
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / '.env')
 if str(PROJECT_ROOT) not in sys.path:
@@ -167,7 +169,7 @@ async def tryon(
 
     try:
         person_bytes = await person_image.read()
-        person_pil = Image.open(io.BytesIO(person_bytes)).convert('RGB')
+        person_pil = preprocess_person(Image.open(io.BytesIO(person_bytes)))
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f'Invalid person image: {exc}') from exc
 
