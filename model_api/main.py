@@ -14,10 +14,8 @@ import requests
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from PIL import Image
+from PIL import Image, ImageOps
 from dotenv import load_dotenv
-
-from ai.preprocess import preprocess_person
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / '.env')
@@ -171,7 +169,7 @@ async def tryon(
 
     try:
         person_bytes = await person_image.read()
-        person_pil = preprocess_person(Image.open(io.BytesIO(person_bytes)))
+        person_pil = ImageOps.exif_transpose(Image.open(io.BytesIO(person_bytes))).convert('RGB')
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f'Invalid person image: {exc}') from exc
 
@@ -193,14 +191,15 @@ async def tryon(
         ground_truth_pil = await _read_uploaded_image(ground_truth_image, 'ground-truth')
 
     resolved_cloth_type = resolve_garment_type(
+        cloth_type,
         garment_name,
         garment_category,
         cloth_url or '',
-        cloth_type,
     )
     logger.info(
-        'Try-on garment type resolved to %s (name=%r, category=%r)',
+        'Try-on garment type resolved to %s (requested=%r, name=%r, category=%r)',
         resolved_cloth_type,
+        cloth_type,
         garment_name,
         garment_category,
     )
@@ -219,6 +218,8 @@ async def tryon(
             cloth_image=cloth_pil,
             lower_cloth_image=lower_cloth_pil,
             cloth_type=resolved_cloth_type,
+            garment_name=garment_name,
+            garment_category=garment_category,
             num_inference_steps=num_inference_steps,
             guidance_scale=guidance_scale,
             seed=seed,

@@ -2,9 +2,11 @@ import logging
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Union
 
+import cv2
 import torch
 import numpy as np
 from diffusers.image_processor import VaeImageProcessor
@@ -40,6 +42,101 @@ from utils import (
 
 
 logger = logging.getLogger(__name__)
+
+BASE_MASK_WIDTH = 576
+BASE_MASK_HEIGHT = 768
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return int(raw.strip())
+
+
+def _postprocess_mask(
+    mask: Image.Image,
+    cloth_type: str,
+    width: int,
+    height: int,
+    dilate_px: int,
+    extend_down_px: int,
+) -> Image.Image:
+    """Dilate mask with an elliptical kernel and extend overall masks downward."""
+    mask_np = np.array(mask.convert("L"), dtype=np.uint8)
+    scale_x = width / float(BASE_MASK_WIDTH)
+    scale_y = height / float(BASE_MASK_HEIGHT)
+
+    if dilate_px > 0:
+        rx = max(1, round(dilate_px * scale_x))
+        ry = max(1, round(dilate_px * scale_y))
+        kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE,
+            (2 * rx + 1, 2 * ry + 1),
+        )
+        mask_np = cv2.dilate(mask_np, kernel, iterations=1)
+
+    if cloth_type == "overall" and extend_down_px > 0:
+        ext = max(1, round(extend_down_px * scale_y))
+        # Vertical-only kernel anchored at the bottom row expands pixels downward only.
+        vert_kernel = np.ones((ext + 1, 1), dtype=np.uint8)
+        mask_np = cv2.dilate(
+            mask_np,
+            vert_kernel,
+            anchor=(0, ext),
+            iterations=1,
+        )
+
+    return Image.fromarray(mask_np, mode="L")
+
+
+def _build_mask_overlay(
+    person: Image.Image,
+    mask: Image.Image,
+    alpha: float = 0.45,
+) -> Image.Image:
+    """Return person image with the final mask tinted in semi-transparent red."""
+    person_rgb = np.array(person.convert("RGB"), dtype=np.float32)
+    mask_l = mask.convert("L")
+    if mask_l.size != person.size:
+        mask_l = mask_l.resize(person.size, Image.Resampling.BILINEAR)
+    mask_alpha = (np.array(mask_l, dtype=np.float32) / 255.0)[..., None] * alpha
+    red = np.array([255.0, 0.0, 0.0], dtype=np.float32)
+    blended = person_rgb * (1.0 - mask_alpha) + red * mask_alpha
+    return Image.fromarray(np.clip(blended, 0, 255).astype(np.uint8), mode="RGB")
+
+
+def _save_debug_dump(
+    person_resized: Image.Image,
+    mask: Image.Image,
+    cloth_resized: Image.Image,
+    cloth_type: str,
+    garment_name: str | None,
+    garment_category: str | None,
+) -> Path:
+    """Persist resized inputs, final mask, and overlay under .debug/<timestamp>/."""
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    debug_dir = Path(".debug") / timestamp
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    person_resized.save(debug_dir / "person_resized.png")
+    mask.convert("L").save(debug_dir / "mask.png")
+    _build_mask_overlay(person_resized, mask).save(debug_dir / "overlay.png")
+    cloth_resized.save(debug_dir / "cloth.png")
+    logger.info(
+        "Saved try-on debug dump to %s (cloth_type=%s, garment_name=%r, garment_category=%r)",
+        debug_dir,
+        cloth_type,
+        garment_name,
+        garment_category,
+    )
+    return debug_dir
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +188,7 @@ class CatVTONService:
             self.config = (
                 CatVTONSettings(**kwargs)
                 if kwargs
-                else DEFAULT_SETTINGS
+                else CatVTONSettings()
             )
 
         self.device = self._resolve_device(
@@ -342,6 +439,10 @@ class CatVTONService:
         num_inference_steps: int = 50,
         guidance_scale: float = 2.5,
         seed: int = 42,
+        garment_name: str | None = None,
+        garment_category: str | None = None,
+        mask_dilate: int | None = None,
+        mask_extend_down: int | None = None,
     ) -> dict[str, Any]:
 
         # ---------------------------------------------------------------
@@ -456,10 +557,52 @@ class CatVTONService:
             )
             normalized_cloth_type = "overall"
 
+        dilate_px = (
+            _env_int("TRYON_MASK_DILATE", 20)
+            if mask_dilate is None
+            else int(mask_dilate)
+        )
+        extend_down_px = (
+            _env_int("TRYON_MASK_EXTEND_DOWN", 40)
+            if mask_extend_down is None
+            else int(mask_extend_down)
+        )
+
+        mask = _postprocess_mask(
+            mask=mask,
+            cloth_type=normalized_cloth_type,
+            width=self.width,
+            height=self.height,
+            dilate_px=dilate_px,
+            extend_down_px=extend_down_px,
+        )
+
         mask = self.mask_processor.blur(
             mask,
             blur_factor=9,
         )
+
+        logger.info(
+            "Mask ready: cloth_type=%s, garment_name=%r, garment_category=%r, "
+            "dilate=%d, extend_down=%d, size=%dx%d",
+            normalized_cloth_type,
+            garment_name,
+            garment_category,
+            dilate_px,
+            extend_down_px if normalized_cloth_type == "overall" else 0,
+            self.width,
+            self.height,
+        )
+
+        if _env_flag("TRYON_DEBUG", False):
+            _save_debug_dump(
+                person_resized=person_resized,
+                mask=mask,
+                cloth_resized=cloth_resized,
+                cloth_type=normalized_cloth_type,
+                garment_name=garment_name,
+                garment_category=garment_category,
+            )
 
         # ---------------------------------------------------------------
         # Random generator
