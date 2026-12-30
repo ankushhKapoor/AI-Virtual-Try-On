@@ -49,6 +49,9 @@ dependencies = [
     "pymysql>=1.2.0",
     "python-jose[cryptography]>=3.5.0",
     "python-multipart>=0.0.20",
+    # Size recommendation (backend/sizing). Multi-HMR 2 is non-commercial.
+    "anny==0.6.0",
+    "multihmr2 @ git+https://github.com/naver/multi-hmr2@f066532d096034700e5ba8b7b1ca655729d3ea6e",
 ]
 
 

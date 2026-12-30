@@ -300,6 +300,13 @@ from recommendation.router import router as _recommendation_router
 app.include_router(_recommendation_router)
 
 # ---------------------------------------------------------------------------
+# Size recommendation router (body measurements from the shopper's photo)
+# ---------------------------------------------------------------------------
+
+from sizing.router import router as _size_router
+app.include_router(_size_router)
+
+# ---------------------------------------------------------------------------
 # Auth, User, Admin routers & Database Init
 # ---------------------------------------------------------------------------
 import sys

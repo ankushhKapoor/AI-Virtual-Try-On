@@ -144,6 +144,52 @@ npm --prefix frontend install
 
 ---
 
+## Size Recommendation
+
+Under each finished try-on the result page suggests a clothing size, estimated
+from the same photo you uploaded. No extra input is needed.
+
+### Setup (once)
+
+```bash
+uv sync                                          # installs the new packages
+uv run python scripts/download_size_model.py     # 1.6 GB, can take over an hour
+```
+
+The download saves `models/size/multihmr2.pt` (not committed). Re-run it to
+resume. Then start the project as usual. On the first size request the backend
+also fetches the DINOv3 network code from GitHub, so it needs internet once, and
+loading the model can take a few minutes. Set `SIZE_MODEL_PATH` to keep the
+model elsewhere.
+
+### How it works
+
+| Step | Code |
+|---|---|
+| Multi-HMR 2 estimates a 3D body from the photo | `backend/sizing/engine.py` |
+| The photo is rejected if any part of the body is outside it | `backend/sizing/engine.py` |
+| The body is measured with the Anny body model | `backend/sizing/measure.py` |
+| Chest, waist and hip become a size | `backend/sizing/chart.py` |
+| `POST /size/recommend` (field `person_image`) | `backend/sizing/router.py` |
+| The card under the result image | `frontend/src/components/tryon/SizeRecommendation.jsx` |
+
+Tops use the chest, bottoms the waist and hip, and dresses or sets all three.
+The size model runs on the CPU, leaving the GPU to the try-on model.
+
+Tests: `uv run python -m unittest discover -s tests -p test_sizing.py`. Set
+`SIZE_TEST_PHOTO` to a full-body picture to include the model tests.
+
+### Limits
+
+- **Non-commercial use only:** this is the licence of
+  [Multi-HMR 2](https://github.com/naver/multi-hmr2). The
+  [Anny](https://github.com/naver/anny) body model is Apache 2.0.
+- Accuracy has **not** been checked against tape measurements.
+- One photo has no true scale and no height is asked, so sizes are estimates.
+- The size guide is a general one, not any brand's chart.
+
+---
+
 ## Running the Project
 
 ### Option A — All-in-one script (recommended)
