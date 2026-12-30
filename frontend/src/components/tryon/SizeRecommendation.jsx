@@ -66,10 +66,17 @@ function SizeRecommendation({ photo, product, lowerProduct }) {
   if (!hasPhoto) return null
 
   const current = state.key === photo.previewUrl ? state : { status: 'loading' }
-  const garments = [
-    { garment: product, clothType: lowerProduct ? 'upper' : detectClothType(product) },
-    ...(lowerProduct ? [{ garment: lowerProduct, clothType: 'lower' }] : []),
-  ]
+  // Without a chosen product (upload step), show the size for each kind of clothing
+  const garments = product
+    ? [
+        { garment: product, clothType: lowerProduct ? 'upper' : detectClothType(product) },
+        ...(lowerProduct ? [{ garment: lowerProduct, clothType: 'lower' }] : []),
+      ]
+    : [
+        { garment: { title: 'Tops' }, clothType: 'upper' },
+        { garment: { title: 'Bottoms' }, clothType: 'lower' },
+        { garment: { title: 'Dresses and sets' }, clothType: 'overall' },
+      ]
 
   return (
     <section aria-live="polite" className="mt-6 rounded-md border border-line bg-surface p-5 sm:p-7">
