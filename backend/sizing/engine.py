@@ -98,7 +98,9 @@ class SizeEngine:
                 f"Not fully visible: {', '.join(missing)}. A size needs a photo "
                 "of your whole body, from head to feet.")
 
-    def measure(self, data: bytes) -> dict:
+    def measure(self, data: bytes, height_cm: float | None = None,
+                weight_kg: float | None = None):
+        """Return the measurements and which size chart fits the body."""
         image = self._open(data)
         with self._lock:
             self._load()
@@ -120,6 +122,8 @@ class SizeEngine:
             # The body model's gender scale runs from 0 (male) to 1 (female).
             # It decides which size chart fits the body in the photo.
             chart = "women" if float(phenotypes["gender"]) >= 0.5 else "men"
+            if height_cm and weight_kg:
+                return self._measure.fit_weight(phenotypes, height_cm, weight_kg), chart
             return self._measure(phenotypes), chart
 
 

@@ -16,7 +16,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from sizing.chart import recommend_sizes
+from sizing.chart import recommend_sizes, scale_to_height
 from sizing.engine import CHECKPOINT
 from sizing.router import router
 
@@ -46,6 +46,10 @@ class ChartTests(unittest.TestCase):
         sizes = recommend_sizes(measurements(99, 82, 98), "men")
         self.assertIsNone(sizes["lower"]["letter"])
 
+    def test_scaled_to_real_height(self):
+        scaled = scale_to_height({**measurements(90, 80, 100), "height_cm": 180.0}, 162)
+        self.assertEqual(scaled, {**measurements(81.0, 72.0, 90.0), "height_cm": 162.0})
+
     def test_extremes(self):
         self.assertEqual(ind(60, 50, 60, "women"), {"upper": 32, "lower": 26, "overall": 32})
         self.assertEqual(ind(60, 50, 60, "men"), {"upper": 38, "lower": 28, "overall": 38})
@@ -72,6 +76,11 @@ class ApiTests(unittest.TestCase):
     def test_rejects_non_image(self):
         self.assertEqual(self.post(b"hello").status_code, 422)
 
+    def test_rejects_impossible_height(self):
+        response = client().post("/size/recommend", data={"height_cm": 20},
+                                 files={"person_image": ("p.png", b"x")})
+        self.assertEqual(response.status_code, 422)
+
     def test_rejects_large_file(self):
         self.assertEqual(self.post(b"0" * (10 * 1024 * 1024 + 1)).status_code, 413)
 
@@ -91,6 +100,17 @@ class PhotoTests(unittest.TestCase):
         response = self.post(self.photo)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(set(response.json()["sizes"]), {"upper", "lower", "overall"})
+
+    def test_weight_changes_the_size(self):
+        waists = []
+        for weight in (45, 60, 85):
+            response = self.client.post(
+                "/size/recommend", data={"height_cm": 165, "weight_kg": weight},
+                files={"person_image": ("p.png", png(self.photo))})
+            self.assertEqual(response.status_code, 200, response.text)
+            waists.append(response.json()["measurements"]["waist_cm"])
+        self.assertEqual(waists, sorted(waists))
+        self.assertGreater(waists[-1] - waists[0], 20)
 
     def test_cut_off_bodies_are_rejected(self):
         width, height = self.photo.size

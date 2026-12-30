@@ -20,6 +20,16 @@ MEN_WAIST = [(None, 28, 74), (None, 30, 79), (None, 32, 84), (None, 34, 89),
              (None, 36, 94), (None, 38, 99), (None, 40, 104)]
 
 
+def scale_to_height(measurements: dict, height_cm: float) -> dict:
+    """Rescale the estimated body to the shopper's real height.
+
+    One photo has no true scale: every length on the estimated body is in
+    proportion to the height the model guessed.
+    """
+    factor = height_cm / measurements["height_cm"]
+    return {name: round(value * factor, 1) for name, value in measurements.items()}
+
+
 def _index(rows: list, value: float) -> int:
     """First size that fits; the largest one if none does."""
     return next((i for i, row in enumerate(rows) if value <= row[2]), len(rows) - 1)
