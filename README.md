@@ -12,7 +12,46 @@ A full-stack AI-powered virtual try-on application. Browse Amazon clothing produ
 1. **Browse Products** — Fetches live clothing from Amazon India via the Oxylabs scraping API
 2. **Upload Your Photo** — Take or upload a photo of yourself
 3. **AI Try-On** — The CatVTON diffusion model generates a realistic image of you wearing the selected clothing
-4. **See Results** — View, save, and compare your virtual looks
+4. **Find Your Size** — A clothing size is suggested from the same photo
+5. **See Results** — View, save, and compare your virtual looks
+
+**Contents:** [Models](#models-used) · [How to use](#how-to-use-the-app) · [Prerequisites](#prerequisites) · [Setup](#first-time-setup) · [Run](#running-the-project) · [Without a GPU](#running-on-windows-without-an-nvidia-gpu) · [Size recommendation](#size-recommendation) · [Troubleshooting](#troubleshooting)
+
+---
+
+## Models Used
+
+| Model | What it does | Download | Runs on |
+|---|---|---|---|
+| [CatVTON](https://github.com/Zheng-Chong/CatVTON) | Puts the clothing on your photo | ~5 GB, automatic on the first try-on | NVIDIA GPU |
+| [Multi-HMR 2](https://github.com/naver/multi-hmr2) | Estimates a 3D body from your photo, for the size | 1.6 GB, `scripts/download_size_model.py` | CPU |
+| [Anny](https://github.com/naver/anny) 0.6.0 | The 3D body model that gets measured | Installed by `uv sync` | CPU |
+| [DINOv3](https://github.com/facebookresearch/dinov3) | Network code Multi-HMR 2 is built on | Automatic on the first size request | CPU |
+| [FashionSigLIP](https://huggingface.co/Marqo/marqo-fashionSigLIP) | Outfit recommendations | Automatic on first use | — |
+
+Each model has its own licence. **Multi-HMR 2 is for non-commercial use only.**
+
+---
+
+## How to Use the App
+
+1. Open `http://localhost:5173` and choose a product (or go straight to **Try On**).
+2. Add your photo:
+   - **Upload photo**, or drag and drop a JPG, PNG or WEBP up to 10 MB, or
+   - **Take photo**: allow camera access, check the live video below the upload
+     box, then click **Capture photo**.
+3. Your recommended size appears under the photo.
+4. Click **Continue** to generate the try-on (needs the Model API and a GPU).
+   The size is shown again under the try-on image.
+
+For a size, the photo must show your **whole body from head to feet**, arms
+included. Stand straight, face the camera, wear fitted clothing and use good
+light. With a laptop webcam, place the laptop further away and ask someone to
+click **Capture photo**.
+
+Browsers allow the camera only on `http://localhost` or HTTPS pages. Opening the
+app from another device as `http://<LAN address>:5173` supports uploads, but not
+**Take photo**.
 
 ---
 
@@ -60,7 +99,7 @@ Before running for the first time, make sure you have:
 | **WSL2 + Ubuntu** | Linux environment on Windows | [docs.microsoft.com/wsl](https://docs.microsoft.com/wsl) |
 | **Python 3.12** | Backend + model runtime | `sudo apt install python3.12` |
 | **uv** | Single Python environment and dependency manager | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
-| **Node.js 18+** | Frontend | `sudo apt install nodejs npm` |
+| **Node.js 20.19+ or 22.12+** | Frontend (required by Vite 8) | [nodejs.org](https://nodejs.org) or [nvm](https://github.com/nvm-sh/nvm); check with `node -v` |
 | **NVIDIA GPU + CUDA** | Required for CatVTON inference | GPU with 6 GB+ VRAM |
 | **Oxylabs account** | Amazon product scraping | [oxylabs.io](https://oxylabs.io) (free trial available) |
 | **Git** | Cloning | pre-installed |
@@ -74,11 +113,12 @@ Before running for the first time, make sure you have:
 ```bash
 git clone https://github.com/ankushhKapoor/AI-Virtual-Try-On.git
 cd AI-Virtual-Try-On
-git switch dev1
+git switch size
 cp .env.example .env
 ```
 
-Edit `.env` for your database and service credentials. `BACKEND_URL` and
+Edit `.env` for your database and service credentials. MySQL is optional: if it
+cannot be reached, the app uses a local SQLite file (`app.db`). `BACKEND_URL` and
 `MODEL_API_URL` also set the service ports and Vite proxy targets; `FRONTEND_PORT`
 sets the Vite port. These defaults work on a fresh local setup.
 
@@ -142,6 +182,18 @@ Run `uv sync` after pulling these changes to install the LPIPS/FID packages.
 npm --prefix frontend install
 ```
 
+### 6. Download the size model
+
+```bash
+uv run python scripts/download_size_model.py
+```
+
+### 7. Create an admin account (optional, for the admin dashboard)
+
+```bash
+uv run python scripts/create_admin.py
+```
+
 ---
 
 ## Size Recommendation
@@ -161,6 +213,54 @@ resume. Then start the project as usual. On the first size request the backend
 also fetches the DINOv3 network code from GitHub, so it needs internet once, and
 loading the model can take a few minutes. Set `SIZE_MODEL_PATH` to keep the
 model elsewhere.
+
+### Which model and why
+
+[Multi-HMR 2](https://github.com/naver/multi-hmr2) (NAVER LABS Europe) finds the
+person in the photo and predicts the shape of a 3D body in the
+[Anny](https://github.com/naver/anny) body model. Chest, waist, hip, shoulder and
+height are then measured on that 3D body. It is used as released: nothing was
+trained in this project.
+
+### Size guide
+
+A size covers body measurements **below** these values, in cm:
+
+| Size | XS | S | M | L | XL | XXL | 3XL |
+|---|---|---|---|---|---|---|---|
+| Chest | 86 | 91 | 97 | 102 | 107 | 117 | larger |
+| Waist | 71 | 76 | 81 | 86 | 91 | 102 | larger |
+| Hip | 89 | 94 | 99 | 104 | 109 | 117 | larger |
+
+If body parts point to different sizes, the larger one is suggested. When a
+product lists its sizes, the suggestion is matched against them. To change the
+guide, edit `backend/sizing/chart.py`.
+
+### API
+
+```bash
+curl -F "person_image=@photo.jpg" http://localhost:8000/size/recommend
+```
+
+```json
+{
+  "sizes": {"upper": "S", "lower": "M", "overall": "M"},
+  "waist_inches": 32,
+  "measurements": {"shoulder_cm": 31.0, "chest_cm": 86.5, "waist_cm": 80.3,
+                   "hip_cm": 95.4, "height_cm": 170.7}
+}
+```
+
+| Status | Meaning |
+|---|---|
+| 200 | Size estimated |
+| 413 | Image larger than 10 MB |
+| 422 | Unreadable image, no person, or body not fully visible |
+| 500 | Estimation failed; see the backend log |
+| 503 | Size model missing or incomplete |
+
+`shoulder_cm` is measured between the joints, so it is narrower than a tailor's
+shoulder width.
 
 ### How it works
 
@@ -240,6 +340,46 @@ npm run dev
 
 ---
 
+## Running on Windows without an NVIDIA GPU
+
+Uploading, the camera and size recommendation work on an ordinary Windows laptop,
+without WSL. **Try-on generation does not**, and product browsing still needs
+Oxylabs credentials.
+
+Install [Git](https://git-scm.com), [Node.js](https://nodejs.org) 22 LTS and
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then in PowerShell:
+
+```powershell
+git clone https://github.com/ankushhKapoor/AI-Virtual-Try-On.git
+cd AI-Virtual-Try-On
+git switch size
+
+# Python environment with the CPU build of PyTorch
+uv venv .venv --python 3.12
+uv export --frozen --no-hashes --no-emit-project --no-emit-package torch --no-emit-package torchvision -o .venv/requirements-local.txt
+uv pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cpu
+uv pip install -r .venv/requirements-local.txt
+
+# Size model (1.6 GB) and frontend packages
+.\.venv\Scripts\python.exe scripts\download_size_model.py
+npm --prefix frontend install
+```
+
+Then run two terminals from the project folder:
+
+```powershell
+# Terminal 1: backend
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000
+
+# Terminal 2: frontend
+npm --prefix frontend run dev
+```
+
+Open `http://localhost:5173/upload`. Do not use `uv sync` or `uv run` here: they
+install the CUDA build of PyTorch.
+
+---
+
 ## Open the App
 
 Once all 3 services are running, open your browser:
@@ -265,6 +405,7 @@ AI-Virtual-Try-On/
 │
 ├── backend/
 │   ├── main.py               # FastAPI Amazon/Oxylabs API (port 8000)
+│   ├── sizing/               # Size recommendation (Multi-HMR 2 + Anny)
 │   └── recommendation/       # FashionCLIP recommendation service
 │
 ├── frontend/
@@ -314,6 +455,24 @@ All service logs are saved to `.logs/` and also shown live in the terminal:
 
 ---
 
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `Size model not installed` | Run `scripts/download_size_model.py` |
+| `The size model file is incomplete` | Delete `models/size/multihmr2.pt` and download it again |
+| Size model download stops or is slow | Run the same command again; it resumes |
+| `Not fully visible: ...` | Use a photo showing the named body parts |
+| `No person found in the photo` | Use a clear, well-lit photo of one person |
+| First size takes minutes | The model is loading; later photos take seconds |
+| `Camera access was denied` | Allow the camera for the site in the browser, then retry |
+| `Camera access is not supported` | Open the app on `localhost` or HTTPS, or upload a photo |
+| Try-on returns `503` | The Model API needs CUDA and `ai/CatVTON` |
+| No products appear | Add the Oxylabs credentials to `.env` and restart the backend |
+| Port already in use | Change `BACKEND_URL`, `MODEL_API_URL` or `FRONTEND_PORT` in `.env` |
+
+---
+
 ## GPU Requirements
 
 CatVTON requires an NVIDIA GPU with CUDA support:
@@ -322,7 +481,7 @@ CatVTON requires an NVIDIA GPU with CUDA support:
 - **Recommended:** 8+ GB VRAM for full resolution
 - **CPU-only:** Not supported (inference too slow)
 
-If no GPU is available, the model API returns a `503` and the rest of the app still works (products, browsing, upload — just no try-on generation).
+If no GPU is available, the model API returns a `503` and the rest of the app still works (products, browsing, upload, size recommendation — just no try-on generation).
 
 ---
 
@@ -333,6 +492,7 @@ If no GPU is available, the model API returns a `503` and the rest of the app st
 | Frontend | React 19, Vite 8, TailwindCSS 4, react-router-dom 7 |
 | Backend API | FastAPI, Uvicorn, python-dotenv, requests |
 | Model API | FastAPI, Uvicorn, CatVTON, PyTorch (CUDA), diffusers |
-| AI Model | CatVTON (flow-matching diffusion, VITON-HD) |
+| Try-on model | CatVTON (flow-matching diffusion, VITON-HD) |
+| Size model | Multi-HMR 2 + Anny body model (CPU) |
 | Product Data | Oxylabs Amazon Scraper API |
 | Package mgmt | `uv` (all Python services), `npm` (root frontend workspace) |
