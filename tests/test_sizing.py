@@ -16,7 +16,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from sizing.chart import recommend_sizes, waist_inches
+from sizing.chart import recommend_sizes
 from sizing.engine import CHECKPOINT
 from sizing.router import router
 
@@ -27,21 +27,30 @@ def measurements(chest, waist, hip):
     return {"chest_cm": chest, "waist_cm": waist, "hip_cm": hip}
 
 
+def ind(chest, waist, hip, chart):
+    sizes = recommend_sizes(measurements(chest, waist, hip), chart)
+    return {garment: size["ind"] for garment, size in sizes.items()}
+
+
 class ChartTests(unittest.TestCase):
     def test_matching_body_parts(self):
-        sizes = recommend_sizes(measurements(94, 78, 96))
-        self.assertEqual(sizes, {"upper": "M", "lower": "M", "overall": "M"})
+        self.assertEqual(ind(90, 75, 98, "women"), {"upper": 36, "lower": 30, "overall": 36})
+        sizes = recommend_sizes(measurements(90, 75, 98), "women")
+        self.assertEqual(sizes["upper"]["letter"], "M")
 
     def test_larger_part_wins(self):
-        sizes = recommend_sizes(measurements(88, 72, 106))
-        self.assertEqual(sizes, {"upper": "S", "lower": "XL", "overall": "XL"})
+        self.assertEqual(ind(85, 70, 108, "women"), {"upper": 34, "lower": 34, "overall": 40})
+
+    def test_men(self):
+        self.assertEqual(ind(99, 82, 98, "men"), {"upper": 40, "lower": 32, "overall": 40})
+        sizes = recommend_sizes(measurements(99, 82, 98), "men")
+        self.assertIsNone(sizes["lower"]["letter"])
 
     def test_extremes(self):
-        self.assertEqual(set(recommend_sizes(measurements(60, 50, 60)).values()), {"XS"})
-        self.assertEqual(set(recommend_sizes(measurements(150, 130, 150)).values()), {"3XL"})
-
-    def test_jeans_waist(self):
-        self.assertEqual(waist_inches(measurements(90, 76, 95)), 30)
+        self.assertEqual(ind(60, 50, 60, "women"), {"upper": 32, "lower": 26, "overall": 32})
+        self.assertEqual(ind(60, 50, 60, "men"), {"upper": 38, "lower": 28, "overall": 38})
+        self.assertEqual(ind(150, 130, 150, "women"), {"upper": 44, "lower": 38, "overall": 44})
+        self.assertEqual(ind(150, 130, 150, "men"), {"upper": 48, "lower": 40, "overall": 48})
 
 
 def client():

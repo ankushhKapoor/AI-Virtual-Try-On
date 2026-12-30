@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from .chart import recommend_sizes, waist_inches
+from .chart import recommend_sizes
 from .engine import ModelUnavailable, PhotoError, engine
 
 _logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ def recommend(person_image: UploadFile = File(...)):
     if len(data) > _MAX_BYTES:
         raise HTTPException(status_code=413, detail="Image is larger than 10 MB.")
     try:
-        measurements = engine.measure(data)
+        measurements, chart = engine.measure(data)
     except PhotoError as error:
         raise HTTPException(status_code=422, detail=str(error))
     except ModelUnavailable as error:
@@ -27,7 +27,6 @@ def recommend(person_image: UploadFile = File(...)):
         _logger.exception("Size estimation failed")
         raise HTTPException(status_code=500, detail="Size estimation failed.")
     return {
-        "sizes": recommend_sizes(measurements),
-        "waist_inches": waist_inches(measurements),
+        "sizes": recommend_sizes(measurements, chart),
         "measurements": measurements,
     }

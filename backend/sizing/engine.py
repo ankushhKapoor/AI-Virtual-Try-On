@@ -116,7 +116,11 @@ class SizeEngine:
 
             shape = people.persons.shape[main].float()
             labels = self._model.full_body_decoder.body_model.phenotype_labels
-            return self._measure({k: shape[i:i + 1] for i, k in enumerate(labels)})
+            phenotypes = {k: shape[i:i + 1] for i, k in enumerate(labels)}
+            # The body model's gender scale runs from 0 (male) to 1 (female).
+            # It decides which size chart fits the body in the photo.
+            chart = "women" if float(phenotypes["gender"]) >= 0.5 else "men"
+            return self._measure(phenotypes), chart
 
 
 engine = SizeEngine()

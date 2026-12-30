@@ -11,35 +11,35 @@ function normaliseSize(value) {
 }
 
 // Is the recommended size one the shop actually lists for this product?
-function findListedSize(sizes, letter, inches) {
+function findListedSize(sizes, size) {
   if (!Array.isArray(sizes)) return { listed: false, match: null }
-  const wanted = [letter, inches ? String(inches) : null].filter(Boolean)
-  const match = sizes.find((size) => wanted.includes(normaliseSize(size))) || null
+  const wanted = [size.letter, String(size.ind)].filter(Boolean)
+  const match = sizes.find((value) => wanted.includes(normaliseSize(value))) || null
   return { listed: sizes.length > 0, match }
 }
 
-function SizeRow({ garment, clothType, data }) {
-  const letter = data.sizes[clothType]
-  const inches = clothType === 'lower' ? data.waist_inches : null
-  const { listed, match } = findListedSize(garment.sizes, letter, inches)
+function SizeRow({ garment, size }) {
+  const { listed, match } = findListedSize(garment.sizes, size)
+  const label = size.letter || size.ind
+  const selected = garment.selectedSize && normaliseSize(garment.selectedSize)
 
   return (
     <li className="flex items-start gap-4 py-4">
       <span className="flex h-14 min-w-14 items-center justify-center rounded-md bg-ink px-3 text-lg font-semibold text-surface">
-        {letter}
+        {label}
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold text-ink">{garment.title || garment.name}</p>
         <p className="mt-1 text-sm text-muted">
-          We recommend size <strong className="text-ink">{letter}</strong>
-          {inches ? ` (waist ${inches})` : ''}
+          We recommend <strong className="text-ink">IND {size.ind}</strong>
+          {size.letter ? ` (${size.letter})` : ''}
         </p>
         {listed ? (
           <p className={`mt-1 text-sm ${match ? 'text-success' : 'text-muted'}`}>
             {match ? `Listed for this product as ${match}` : 'This size is not listed for this product'}
           </p>
         ) : null}
-        {garment.selectedSize && normaliseSize(garment.selectedSize) !== letter && garment.selectedSize !== match ? (
+        {selected && selected !== size.letter && selected !== String(size.ind) ? (
           <p className="mt-1 text-sm text-muted">You selected {garment.selectedSize}</p>
         ) : null}
       </div>
@@ -75,7 +75,7 @@ function SizeRecommendation({ photo, product, lowerProduct }) {
     : [
         { garment: { title: 'Tops' }, clothType: 'upper' },
         { garment: { title: 'Bottoms' }, clothType: 'lower' },
-        { garment: { title: 'Dresses and sets' }, clothType: 'overall' },
+        { garment: { title: 'Full outfits' }, clothType: 'overall' },
       ]
 
   return (
@@ -108,7 +108,7 @@ function SizeRecommendation({ photo, product, lowerProduct }) {
         <>
           <ul className="mt-2 divide-y divide-line">
             {garments.map(({ garment, clothType }) => (
-              <SizeRow key={clothType} garment={garment} clothType={clothType} data={current.data} />
+              <SizeRow key={clothType} garment={garment} size={current.data.sizes[clothType]} />
             ))}
           </ul>
           <details className="mt-2 border-t border-line pt-4 text-sm">
@@ -123,7 +123,7 @@ function SizeRecommendation({ photo, product, lowerProduct }) {
             </dl>
           </details>
           <p className="mt-4 text-xs leading-5 text-muted">
-            An estimate from one photo, using a general size guide. Check the brand's size chart before buying.
+            An estimate from one photo, using a general India size guide. Check the brand's size chart before buying.
           </p>
         </>
       ) : null}

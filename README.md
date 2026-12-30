@@ -222,15 +222,34 @@ person in the photo and predicts the shape of a 3D body in the
 height are then measured on that 3D body. It is used as released: nothing was
 trained in this project.
 
-### Size guide
+### Size guide (India)
 
-A size covers body measurements **below** these values, in cm:
+Sizes are shown as Indian (IND) sizes. There is nothing to choose: the body
+model estimates from the photo whether the women's or the men's chart fits, and
+only that size is shown. A size covers body measurements
+**up to** these values, in cm.
+
+**Women** ([source chart](https://labeldc.com/pages/size-guide)):
 
 | Size | XS | S | M | L | XL | XXL | 3XL |
 |---|---|---|---|---|---|---|---|
-| Chest | 86 | 91 | 97 | 102 | 107 | 117 | larger |
-| Waist | 71 | 76 | 81 | 86 | 91 | 102 | larger |
-| Hip | 89 | 94 | 99 | 104 | 109 | 117 | larger |
+| IND (tops, dresses) | 32 | 34 | 36 | 38 | 40 | 42 | 44 |
+| Bust | 81 | 86 | 91 | 97 | 102 | 107 | 112 |
+| IND (bottoms) | 26 | 28 | 30 | 32 | 34 | 36 | 38 |
+| Waist | 66 | 71 | 76 | 81 | 86 | 91 | 97 |
+| Hip | 89 | 94 | 99 | 104 | 109 | 114 | 119 |
+
+**Men** ([source chart](https://mfwonline.co.in/blogs/news/size-chart)):
+
+| Shirts | S 38 | M 40 | L 42 | XL 44 | XXL 46 | 3XL 48 |
+|---|---|---|---|---|---|---|
+| Chest | 96 | 101 | 106 | 111 | 116 | 122 |
+
+| Trousers | 28 | 30 | 32 | 34 | 36 | 38 | 40 |
+|---|---|---|---|---|---|---|---|
+| Waist | 74 | 79 | 84 | 89 | 94 | 99 | 104 |
+
+Indian brands do not share one standard, so check the brand's own chart.
 
 If body parts point to different sizes, the larger one is suggested. When a
 product lists its sizes, the suggestion is matched against them. To change the
@@ -244,8 +263,8 @@ curl -F "person_image=@photo.jpg" http://localhost:8000/size/recommend
 
 ```json
 {
-  "sizes": {"upper": "S", "lower": "M", "overall": "M"},
-  "waist_inches": 32,
+  "sizes": {"upper": {"letter": "M", "ind": 36}, "lower": {"letter": "L", "ind": 32},
+            "overall": {"letter": "L", "ind": 38}},
   "measurements": {"shoulder_cm": 31.0, "chest_cm": 86.5, "waist_cm": 80.3,
                    "hip_cm": 95.4, "height_cm": 170.7}
 }
