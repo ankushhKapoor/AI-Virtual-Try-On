@@ -42,7 +42,10 @@ Each model has its own licence. **Multi-HMR 2 is for non-commercial use only.**
      box, then click **Capture photo**.
 3. Your recommended India size appears under the photo, for example
    **IND 36 (M)**. There is no women's or men's option to pick.
-4. Click **Continue** to generate the try-on (needs the Model API and a GPU).
+4. For a closer size, type your **height** on the size card, and your **weight**
+   too if you know it, then click **Update size**. Weight is used together with
+   height. Both are optional.
+5. Click **Continue** to generate the try-on (needs the Model API and a GPU).
    The size is shown again under the try-on image.
 
 For a size, the photo must show your **whole body from head to feet**, arms
@@ -200,7 +203,8 @@ uv run python scripts/create_admin.py
 ## Size Recommendation
 
 The app suggests an Indian (IND) clothing size from the photo you uploaded: on
-the upload page, and again under each finished try-on. No extra input is needed.
+the upload page, and again under each finished try-on. Height and weight are optional
+and make the size closer.
 
 ### Setup (once)
 
@@ -221,7 +225,7 @@ model elsewhere.
 person in the photo and predicts the shape of a 3D body in the
 [Anny](https://github.com/naver/anny) body model. Chest, waist, hip, shoulder and
 height are then measured on that 3D body. It is used as released: nothing was
-trained in this project.
+trained in this project. The waist is taken at the narrowest part of the torso.
 
 ### Size guide (India)
 
@@ -253,9 +257,17 @@ only that size is shown. A size covers body measurements
 Indian brands do not share one standard, so check the brand's own chart.
 
 In the women's chart, if body parts point to different sizes, the larger one is
-suggested. When a
-product lists its sizes, the suggestion is matched against them. To change the
-guide, edit `backend/sizing/chart.py`.
+suggested. When a product lists its sizes, the suggestion is matched against
+them. To change the guide, edit `backend/sizing/chart.py`.
+
+### Height and weight
+
+| Given | What happens |
+|---|---|
+| Nothing | Measurements come from the body estimated from the photo, at the height the model guesses |
+| Height | The same body is resized to that height |
+| Height and weight | The body is treated as an adult's and its build is adjusted until it has that weight; the rest of the shape still comes from the photo |
+| Weight only | Not used |
 
 ### API
 
@@ -263,11 +275,14 @@ guide, edit `backend/sizing/chart.py`.
 curl -F "person_image=@photo.jpg" http://localhost:8000/size/recommend
 ```
 
+Optional fields: `-F "height_cm=165"` (100 to 230) and, together with it,
+`-F "weight_kg=52"` (25 to 200). A response without them:
+
 ```json
 {
-  "sizes": {"upper": {"letter": "M", "ind": 36}, "lower": {"letter": "L", "ind": 32},
-            "overall": {"letter": "L", "ind": 38}},
-  "measurements": {"shoulder_cm": 31.0, "chest_cm": 86.5, "waist_cm": 80.3,
+  "sizes": {"upper": {"letter": "M", "ind": 36}, "lower": {"letter": "M", "ind": 30},
+            "overall": {"letter": "M", "ind": 36}},
+  "measurements": {"shoulder_cm": 31.0, "chest_cm": 86.5, "waist_cm": 75.6,
                    "hip_cm": 95.4, "height_cm": 170.7}
 }
 ```
@@ -276,7 +291,7 @@ curl -F "person_image=@photo.jpg" http://localhost:8000/size/recommend
 |---|---|
 | 200 | Size estimated |
 | 413 | Image larger than 10 MB |
-| 422 | Unreadable image, no person, or body not fully visible |
+| 422 | Unreadable image, no person, body not fully visible, or height or weight out of range |
 | 500 | Estimation failed; see the backend log |
 | 503 | Size model missing or incomplete |
 
@@ -290,6 +305,7 @@ shoulder width.
 | Multi-HMR 2 estimates a 3D body from the photo | `backend/sizing/engine.py` |
 | The photo is rejected if any part of the body is outside it | `backend/sizing/engine.py` |
 | The body is measured with the Anny body model | `backend/sizing/measure.py` |
+| With height and weight, the build is fitted to them | `backend/sizing/measure.py` |
 | Chest, waist and hip become a size | `backend/sizing/chart.py` |
 | `POST /size/recommend` (field `person_image`) | `backend/sizing/router.py` |
 | The card on the upload and result pages | `frontend/src/components/tryon/SizeRecommendation.jsx` |
@@ -299,6 +315,7 @@ shoulder width.
 | Tops | Chest | Chest |
 | Bottoms | Waist and hip | Waist |
 | Dresses and full outfits | Chest, waist and hip | Chest |
+
 The size model runs on the CPU, leaving the GPU to the try-on model.
 
 Tests: `uv run python -m unittest discover -s tests -p test_sizing.py`. Set
@@ -310,7 +327,10 @@ Tests: `uv run python -m unittest discover -s tests -p test_sizing.py`. Set
   [Multi-HMR 2](https://github.com/naver/multi-hmr2). The
   [Anny](https://github.com/naver/anny) body model is Apache 2.0.
 - Accuracy has **not** been checked against tape measurements.
-- One photo has no true scale and no height is asked, so sizes are estimates.
+- One photo has no true scale. Without a height, the model's guess is used and
+  every measurement scales with it, so type your height on the size card.
+- Build is judged poorly from a photo, above all for slim or heavy people and
+  through loose clothes. Adding your weight as well fits the body to it.
 - Each chart comes from one Indian label; other brands size differently.
 - The women's or men's chart is chosen by the model's estimate from the photo,
   which can be wrong. It has only been tried on a photo of a woman, and it is
@@ -491,6 +511,7 @@ All service logs are saved to `.logs/` and also shown live in the terminal:
 | `The size model file is incomplete` | Delete `models/size/multihmr2.pt` and download it again |
 | Size model download stops or is slow | Run the same command again; it resumes |
 | `Not fully visible: ...` | Use a photo showing the named body parts |
+| Size looks too big or too small | Type your height and weight on the size card |
 | `No person found in the photo` | Use a clear, well-lit photo of one person |
 | First size takes minutes | The model is loading; later photos take seconds |
 | `Camera access was denied` | Allow the camera for the site in the browser, then retry |
