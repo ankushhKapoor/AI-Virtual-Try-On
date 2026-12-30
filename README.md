@@ -12,7 +12,7 @@ A full-stack AI-powered virtual try-on application. Browse Amazon clothing produ
 1. **Browse Products** — Fetches live clothing from Amazon India via the Oxylabs scraping API
 2. **Upload Your Photo** — Take or upload a photo of yourself
 3. **AI Try-On** — The CatVTON diffusion model generates a realistic image of you wearing the selected clothing
-4. **Find Your Size** — A clothing size is suggested from the same photo
+4. **Find Your Size** — An Indian (IND) clothing size is suggested from the same photo
 5. **See Results** — View, save, and compare your virtual looks
 
 **Contents:** [Models](#models-used) · [How to use](#how-to-use-the-app) · [Prerequisites](#prerequisites) · [Setup](#first-time-setup) · [Run](#running-the-project) · [Without a GPU](#running-on-windows-without-an-nvidia-gpu) · [Size recommendation](#size-recommendation) · [Troubleshooting](#troubleshooting)
@@ -40,7 +40,8 @@ Each model has its own licence. **Multi-HMR 2 is for non-commercial use only.**
    - **Upload photo**, or drag and drop a JPG, PNG or WEBP up to 10 MB, or
    - **Take photo**: allow camera access, check the live video below the upload
      box, then click **Capture photo**.
-3. Your recommended size appears under the photo.
+3. Your recommended India size appears under the photo, for example
+   **IND 36 (M)**. There is no women's or men's option to pick.
 4. Click **Continue** to generate the try-on (needs the Model API and a GPU).
    The size is shown again under the try-on image.
 
@@ -198,8 +199,8 @@ uv run python scripts/create_admin.py
 
 ## Size Recommendation
 
-Under each finished try-on the result page suggests a clothing size, estimated
-from the same photo you uploaded. No extra input is needed.
+The app suggests an Indian (IND) clothing size from the photo you uploaded: on
+the upload page, and again under each finished try-on. No extra input is needed.
 
 ### Setup (once)
 
@@ -251,7 +252,8 @@ only that size is shown. A size covers body measurements
 
 Indian brands do not share one standard, so check the brand's own chart.
 
-If body parts point to different sizes, the larger one is suggested. When a
+In the women's chart, if body parts point to different sizes, the larger one is
+suggested. When a
 product lists its sizes, the suggestion is matched against them. To change the
 guide, edit `backend/sizing/chart.py`.
 
@@ -290,9 +292,13 @@ shoulder width.
 | The body is measured with the Anny body model | `backend/sizing/measure.py` |
 | Chest, waist and hip become a size | `backend/sizing/chart.py` |
 | `POST /size/recommend` (field `person_image`) | `backend/sizing/router.py` |
-| The card under the result image | `frontend/src/components/tryon/SizeRecommendation.jsx` |
+| The card on the upload and result pages | `frontend/src/components/tryon/SizeRecommendation.jsx` |
 
-Tops use the chest, bottoms the waist and hip, and dresses or sets all three.
+| Garment | Women's chart uses | Men's chart uses |
+|---|---|---|
+| Tops | Chest | Chest |
+| Bottoms | Waist and hip | Waist |
+| Dresses and full outfits | Chest, waist and hip | Chest |
 The size model runs on the CPU, leaving the GPU to the try-on model.
 
 Tests: `uv run python -m unittest discover -s tests -p test_sizing.py`. Set
@@ -305,7 +311,10 @@ Tests: `uv run python -m unittest discover -s tests -p test_sizing.py`. Set
   [Anny](https://github.com/naver/anny) body model is Apache 2.0.
 - Accuracy has **not** been checked against tape measurements.
 - One photo has no true scale and no height is asked, so sizes are estimates.
-- The size guide is a general one, not any brand's chart.
+- Each chart comes from one Indian label; other brands size differently.
+- The women's or men's chart is chosen by the model's estimate from the photo,
+  which can be wrong. It has only been tried on a photo of a woman, and it is
+  used even if the product is made for the other section.
 
 ---
 
